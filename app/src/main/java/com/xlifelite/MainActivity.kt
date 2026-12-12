@@ -6,7 +6,6 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,8 +46,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -154,98 +151,21 @@ private fun MainPage(
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp)
                         .padding(top = 16.dp),
+                    text = if (scanning) "正在扫描附近设备…" else "扫描附近设备",
                     onClick = { scanTick++ },
                     enabled = !scanning,
                     style = CouiButtonStyle.Primary,
-                ) {
-                    if (scanning) {
-                        MiniSpinner(color = CouiTheme.contentColor)
-                    } else {
-                        Icon(
-                            modifier = Modifier.size(20.dp),
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = null,
-                        )
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = if (scanning) "正在扫描附近设备…" else "扫描附近设备",
-                        kind = CouiTextKind.Button,
-                    )
-                }
+                )
             }
 
             item {
                 Group(
                     title = "设备",
-                    footer = when {
-                        scanning -> "正在向 Wi-Fi 局域网广播发现请求，请稍候。"
-                        devices.isEmpty() ->
-                            "没有发现设备。请先在系统设置中连接设备发出的 Wi-Fi，然后再扫描；也可以手动输入设备 IP。"
-                        else -> "点击设备即可进入实时画面。设备通常位于 192.168.4.1。"
-                    },
                 ) {
-                    if (devices.isEmpty()) {
-                        Item(
-                            icon = {
-                                Icon(
-                                    modifier = Modifier.size(24.dp),
-                                    imageVector = if (scanning) {
-                                        Icons.Rounded.Search
-                                    } else {
-                                        Icons.Rounded.ErrorOutline
-                                    },
-                                    contentDescription = null,
-                                )
-                            },
-                            summary = {
-                                Text(
-                                    text = if (scanning) "正在广播 66 39 01 01" else "未扫描到在线设备",
-                                    kind = CouiTextKind.ItemSummary,
-                                )
-                            },
-                        ) {
-                            Text(
-                                text = if (scanning) "搜索中…" else "暂无设备",
-                                kind = CouiTextKind.ItemTitle,
-                            )
-                        }
-                    } else {
-                        devices.forEachIndexed { index, device ->
-                            Item(
-                                icon = {
-                                    Icon(
-                                        modifier = Modifier.size(24.dp),
-                                        imageVector = Icons.Rounded.CameraAlt,
-                                        contentDescription = null,
-                                    )
-                                },
-                                summary = {
-                                    Text(
-                                        text = "${device.ip} · ${device.summary}",
-                                        kind = CouiTextKind.ItemSummary,
-                                        maxLines = 2,
-                                    )
-                                },
-                                trailing = {
-                                    Icon(
-                                        modifier = Modifier.size(20.dp),
-                                        imageVector = Icons.Rounded.ChevronRight,
-                                        contentDescription = null,
-                                    )
-                                },
-                                onClick = { onOpenStream(device.ip) },
-                            ) {
-                                Text(
-                                    text = device.name,
-                                    kind = CouiTextKind.ItemTitle,
-                                )
-                            }
-                            if (index != devices.lastIndex) {
-                                Divider()
-                            }
-                        }
-                    }
+                    Text(
+                        text = "设备列表",
+                        kind = CouiTextKind.GroupTitle,
+                    )
                 }
             }
 
@@ -281,57 +201,17 @@ private fun MainPage(
                     }
                     Divider()
                     Item(
-                        icon = {
-                            Icon(
-                                modifier = Modifier.size(24.dp),
-                                imageVector = Icons.Rounded.Wifi,
-                                contentDescription = null,
-                            )
-                        },
-                        summary = {
-                            Text(
-                                text = "先连接名为 Xlife / Bebird 的热点",
-                                kind = CouiTextKind.ItemSummary,
-                            )
-                        },
-                        trailing = {
-                            Icon(
-                                modifier = Modifier.size(20.dp),
-                                imageVector = Icons.Rounded.ChevronRight,
-                                contentDescription = null,
-                            )
-                        },
+                        title = "打开 Wi-Fi 设置",
                         onClick = {
                             context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
                         },
                     ) {
-                        Text(text = "打开 Wi-Fi 设置", kind = CouiTextKind.ItemTitle)
                     }
                     Divider()
                     Item(
-                        icon = {
-                            Icon(
-                                modifier = Modifier.size(24.dp),
-                                imageVector = Icons.Rounded.PhotoLibrary,
-                                contentDescription = null,
-                            )
-                        },
-                        summary = {
-                            Text(
-                                text = "查看已保存的照片与录像",
-                                kind = CouiTextKind.ItemSummary,
-                            )
-                        },
-                        trailing = {
-                            Icon(
-                                modifier = Modifier.size(20.dp),
-                                imageVector = Icons.Rounded.ChevronRight,
-                                contentDescription = null,
-                            )
-                        },
+                        title = "本地相册",
                         onClick = onOpenGallery,
                     ) {
-                        Text(text = "本地相册", kind = CouiTextKind.ItemTitle)
                     }
                 }
             }
@@ -373,7 +253,6 @@ private fun MainPage(
             message = "输入设备在局域网中的 IPv4 地址，通常是 192.168.4.1。",
             confirmAction = CouiDialogAction(
                 text = "连接",
-                style = CouiButtonStyle.Primary,
                 onClick = {
                     val ip = manualIp.trim()
                     if (isValidIpv4(ip)) {
@@ -383,10 +262,20 @@ private fun MainPage(
                         manualError = "IP 格式不正确，请输入例如 192.168.4.1"
                     }
                 },
+                enabled = true,
+                style = CouiButtonStyle.Primary,
+                colors = com.itos.coui.button.CouiButtonColors(
+                    0xFFFFFFFF, 0xFFFFFFFF, 0xFFB0B0B0, 0xFFB0B0B0
+                ),
             ),
             dismissAction = CouiDialogAction(
                 text = "取消",
                 onClick = { showManualDialog = false },
+                enabled = true,
+                style = CouiButtonStyle.Primary,
+                colors = com.itos.coui.button.CouiButtonColors(
+                    0xFFFFFFFF, 0xFFFFFFFF, 0xFFB0B0B0, 0xFFB0B0B0
+                ),
             ),
         ) {
             TextField(
@@ -466,20 +355,6 @@ private fun HeroCard() {
                 color = Color.White.copy(alpha = 0.72f),
             )
         }
-    }
-}
-
-@Composable
-private fun MiniSpinner(color: Color) {
-    Canvas(modifier = Modifier.size(18.dp)) {
-        val stroke = 2.2.dp.toPx()
-        drawArc(
-            color = color,
-            startAngle = -90f,
-            sweepAngle = 280f,
-            useCenter = false,
-            style = Stroke(width = stroke, cap = StrokeCap.Round),
-        )
     }
 }
 

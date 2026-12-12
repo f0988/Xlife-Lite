@@ -22,7 +22,7 @@ fun AppIcon(
     imageVector: ImageVector,
     contentDescription: String?,
     modifier: Modifier = Modifier,
-    tint: Color = CouiTheme.contentColor,
+    tint: Color = CouiTheme.colorScheme.onSurface,
 ) {
     val painter = rememberVectorPainter(imageVector)
     Image(
