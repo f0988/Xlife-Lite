@@ -18,9 +18,13 @@ import java.nio.ByteOrder
  * - 58098：双通道角度传感器
  *
  * 所有 socket 都先 connect 到设备地址，因此可以直接 receive 自己的回包。
+ *
+ * 构造函数只记参数、不建连接：这个类会被 StreamController 在 Compose 组合期间于主线程
+ * 创建，构造函数里做网络会抛 NetworkOnMainThreadException 直接杀掉进程。主机名解析与三条
+ * socket 都推迟到第一次使用时才做，但那时仍在调用方线程，调用方必须保证在 IO 线程调用。
  */
 class BebirdProtocol(
-    host: String,
+    private val host: String,
     private val bindAddress: Inet4Address? = null,
 ) : Closeable {
 
@@ -44,11 +48,38 @@ class BebirdProtocol(
         val charging: Boolean,
     )
 
-    private val address = InetAddress.getByName(host)
+    private val socketLock = Any()
 
-    private val commandSocket = openSocket(COMMAND_PORT)
-    private val videoSocket = openSocket(VIDEO_PORT)
-    private val angleSocket = openSocket(ANGLE_PORT)
+    /** 主机名解析同样是一次网络调用，必须和 socket 一样推迟到第一次使用。 */
+    private val address: InetAddress by lazy { InetAddress.getByName(host) }
+
+    @Volatile
+    private var commandSocketRef: DatagramSocket? = null
+
+    @Volatile
+    private var videoSocketRef: DatagramSocket? = null
+
+    @Volatile
+    private var angleSocketRef: DatagramSocket? = null
+
+    /**
+     * 三路 socket 都是“第一次用到才创建”。三个 getter 共用 [socketLock]，
+     * 保证视频、角度、电量三个协程并发首次调用时只会建出一条连接。
+     */
+    private val commandSocket: DatagramSocket
+        get() = commandSocketRef ?: synchronized(socketLock) {
+            commandSocketRef ?: openSocket(COMMAND_PORT).also { commandSocketRef = it }
+        }
+
+    private val videoSocket: DatagramSocket
+        get() = videoSocketRef ?: synchronized(socketLock) {
+            videoSocketRef ?: openSocket(VIDEO_PORT).also { videoSocketRef = it }
+        }
+
+    private val angleSocket: DatagramSocket
+        get() = angleSocketRef ?: synchronized(socketLock) {
+            angleSocketRef ?: openSocket(ANGLE_PORT).also { angleSocketRef = it }
+        }
 
     private val commandLock = Any()
     private val angleLock = Any()
@@ -277,10 +308,19 @@ class BebirdProtocol(
     }
 
     override fun close() {
-        runCatching { send(angleSocket, ANGLE_OFF) }
-        runCatching { send(videoSocket, STOP_VIDEO) }
-        runCatching { videoSocket.close() }
-        runCatching { angleSocket.close() }
-        runCatching { commandSocket.close() }
+        synchronized(socketLock) {
+            // 只处理已经创建过的 socket：没建过就不用为了关它再建一次（那又是一次网络操作）。
+            // 关闭后引用保留而不是清空，后续误调用只会碰到已关闭的 socket（send 内部吞异常），
+            // 不会重新开一条连接造成泄漏。
+            angleSocketRef?.let { socket ->
+                runCatching { send(socket, ANGLE_OFF) }
+                runCatching { socket.close() }
+            }
+            videoSocketRef?.let { socket ->
+                runCatching { send(socket, STOP_VIDEO) }
+                runCatching { socket.close() }
+            }
+            runCatching { commandSocketRef?.close() }
+        }
     }
 }

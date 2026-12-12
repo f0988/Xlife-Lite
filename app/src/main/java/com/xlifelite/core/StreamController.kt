@@ -34,6 +34,8 @@ class StreamController(
 
     private val appContext = context.applicationContext
     // 把命令/视频 socket 绑定到 Wi-Fi 网卡，避免手机开着移动数据时回包走错网卡。
+    // 注意：这个字段的初始化会在 Compose 组合期间（主线程）执行，
+    // 所以 BebirdProtocol 的构造函数不能碰网络，socket 一律延迟到 IO 线程首次使用时创建。
     private val protocol = BebirdProtocol(
         host,
         runCatching { Discovery.wifiLink(appContext)?.local }.getOrNull(),
@@ -327,12 +329,17 @@ class StreamController(
             Thread({ recorderToStop.stop() }, "Xlife-Mp4Stop").start()
         }
 
-        runCatching { protocol.enableAngle(false) }
-        runCatching { protocol.stopVideo() }
         videoJob?.cancel()
         angleJob?.cancel()
         batteryJob?.cancel()
-        protocol.close()
         scope.cancel()
+
+        // 停推流、关 socket 都是网络操作，而 onDispose/onDestroy 跑在主线程，
+        // 直接做会抛 NetworkOnMainThreadException。收尾放到后台线程，失败也不影响退出。
+        Thread({
+            runCatching { protocol.enableAngle(false) }
+            runCatching { protocol.stopVideo() }
+            protocol.close()
+        }, "Xlife-ProtocolStop").start()
     }
 }
