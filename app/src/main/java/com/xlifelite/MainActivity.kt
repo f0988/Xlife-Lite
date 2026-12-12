@@ -264,18 +264,12 @@ private fun MainPage(
                 },
                 enabled = true,
                 style = CouiButtonStyle.Primary,
-                colors = com.itos.coui.button.CouiButtonColors(
-                    0xFFFFFFFF, 0xFFFFFFFF, 0xFFB0B0B0, 0xFFB0B0B0
-                ),
             ),
             dismissAction = CouiDialogAction(
                 text = "取消",
                 onClick = { showManualDialog = false },
                 enabled = true,
                 style = CouiButtonStyle.Primary,
-                colors = com.itos.coui.button.CouiButtonColors(
-                    0xFFFFFFFF, 0xFFFFFFFF, 0xFFB0B0B0, 0xFFB0B0B0
-                ),
             ),
         ) {
             TextField(
