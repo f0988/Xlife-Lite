@@ -58,7 +58,7 @@ import androidx.core.view.WindowCompat
 import com.itos.coui.button.CouiButtonStyle
 import com.itos.coui.dialog.CouiDialogAction
 import com.itos.coui.dialog.Dialog
-import com.itos.coui.icon.Icon
+import com.xlifelite.ui.AppIcon as Icon
 import com.itos.coui.layout.Scaffold
 import com.itos.coui.text.CouiTextKind
 import com.itos.coui.text.Text
@@ -118,7 +118,7 @@ private fun GalleryPage(onBack: () -> Unit) {
         topBar = {
             TopAppBar(
                 title = {
-                    Text("本地相册", kind = CouiTextKind.TopBar)
+                    Text(text = "本地相册", kind = CouiTextKind.TopBar)
                 },
                 navigationIcon = {
                     Box(

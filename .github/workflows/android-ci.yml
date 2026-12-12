@@ -39,6 +39,9 @@ jobs:
         uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: "9.6.0"
+          # 缓存 Gradle User Home；PR 只读，push 分支可写。
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
+          gradle-home-cache-cleanup: true
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4

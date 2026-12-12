@@ -57,7 +57,7 @@ import com.itos.coui.button.Button
 import com.itos.coui.button.CouiButtonStyle
 import com.itos.coui.dialog.CouiDialogAction
 import com.itos.coui.dialog.Dialog
-import com.itos.coui.icon.Icon
+import com.xlifelite.ui.AppIcon as Icon
 import com.itos.coui.layout.Divider
 import com.itos.coui.layout.Footer
 import com.itos.coui.layout.Group
@@ -277,7 +277,7 @@ private fun MainPage(
                             showManualDialog = true
                         },
                     ) {
-                        Text("手动输入 IP", kind = CouiTextKind.ItemTitle)
+                        Text(text = "手动输入 IP", kind = CouiTextKind.ItemTitle)
                     }
                     Divider()
                     Item(
@@ -305,7 +305,7 @@ private fun MainPage(
                             context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
                         },
                     ) {
-                        Text("打开 Wi-Fi 设置", kind = CouiTextKind.ItemTitle)
+                        Text(text = "打开 Wi-Fi 设置", kind = CouiTextKind.ItemTitle)
                     }
                     Divider()
                     Item(
@@ -331,7 +331,7 @@ private fun MainPage(
                         },
                         onClick = onOpenGallery,
                     ) {
-                        Text("本地相册", kind = CouiTextKind.ItemTitle)
+                        Text(text = "本地相册", kind = CouiTextKind.ItemTitle)
                     }
                 }
             }
@@ -353,7 +353,7 @@ private fun MainPage(
                             )
                         },
                     ) {
-                        Text("设备发现", kind = CouiTextKind.ItemTitle)
+                        Text(text = "设备发现", kind = CouiTextKind.ItemTitle)
                     }
                 }
             }

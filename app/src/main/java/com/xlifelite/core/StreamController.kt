@@ -204,6 +204,10 @@ class StreamController(
         scope.launch { protocol.triggerLed(first, second) }
     }
 
+    fun triggerReliability(value: Int) {
+        scope.launch { protocol.triggerReliability(value) }
+    }
+
     fun sendEBrush(json: String) {
         if (json.isBlank()) return
         scope.launch {

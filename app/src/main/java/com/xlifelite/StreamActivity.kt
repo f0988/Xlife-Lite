@@ -82,7 +82,7 @@ import androidx.core.view.WindowCompat
 import com.itos.coui.button.CouiButtonStyle
 import com.itos.coui.dialog.CouiDialogAction
 import com.itos.coui.dialog.Dialog
-import com.itos.coui.icon.Icon
+import com.xlifelite.ui.AppIcon as Icon
 import com.itos.coui.slider.Slider
 import com.itos.coui.switch.Switch
 import com.itos.coui.text.CouiTextKind
@@ -105,8 +105,8 @@ class StreamActivity : ComponentActivity() {
         const val EXTRA_HOST = "extra_host"
     }
 
-    private var volumePhotoAction: (() -> Unit)? = null
-    private var backgroundStopAction: (() -> Unit)? = null
+    internal var volumePhotoAction: (() -> Unit)? = null
+    internal var backgroundStopAction: (() -> Unit)? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -748,7 +748,7 @@ private fun StreamPage(
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("危险操作", kind = CouiTextKind.GroupTitle)
+                    Text(text = "危险操作", kind = CouiTextKind.GroupTitle)
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),

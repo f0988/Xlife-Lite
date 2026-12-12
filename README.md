@@ -147,7 +147,7 @@ gradle assembleDebug
 
 `.github/workflows/android-ci.yml` 会在推送、Pull Request 或手动触发时自动：
 
-1. 安装 JDK 17 与 Gradle 9.6.0；
+1. 安装 JDK 17 与 Gradle 9.6.0（启用 Gradle User Home 缓存，PR 只读、分支可写）；
 2. 安装 Android SDK Platform 37.2、Build Tools 37.0.0；
 3. 执行 `gradle :app:assembleDebug`；
 4. 把 Debug APK 作为 `xlife-lite-debug` artifact 上传，保留 14 天。
