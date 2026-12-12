@@ -1,0 +1,26 @@
+# Gradle / Android Studio
+.gradle/
+build/
+/local.properties
+/.idea/
+*.iml
+/captures/
+.externalNativeBuild/
+.cxx/
+
+# 签名与本地配置
+*.jks
+*.keystore
+*.properties.local
+
+# 分析输入与生成物（不参与构建）
+/reference/
+*.apks
+*.apk
+apktool_out/
+jadx_out/
+jadx.log
+
+# 系统文件
+.DS_Store
+Thumbs.db
