@@ -201,17 +201,17 @@ private fun MainPage(
                     }
                     Divider()
                     Item(
-                        title = "打开 Wi-Fi 设置",
                         onClick = {
                             context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
                         },
                     ) {
+                        Text(text = "打开 Wi-Fi 设置", kind = CouiTextKind.ItemTitle)
                     }
                     Divider()
                     Item(
-                        title = "本地相册",
                         onClick = onOpenGallery,
                     ) {
+                        Text(text = "本地相册", kind = CouiTextKind.ItemTitle)
                     }
                 }
             }
