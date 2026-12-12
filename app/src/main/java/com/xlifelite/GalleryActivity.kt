@@ -29,11 +29,9 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -55,6 +53,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import com.itos.coui.button.Button
 import com.itos.coui.button.CouiButtonStyle
 import com.itos.coui.dialog.CouiDialogAction
 import com.itos.coui.dialog.Dialog
@@ -121,34 +120,18 @@ private fun GalleryPage(onBack: () -> Unit) {
                     Text(text = "本地相册", kind = CouiTextKind.TopBar)
                 },
                 navigationIcon = {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .clickable(role = Role.Button, onClick = onBack),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            modifier = Modifier.size(22.dp),
-                            imageVector = Icons.Rounded.ArrowBack,
-                            contentDescription = "返回",
-                        )
-                    }
+                    Button(
+                        text = "返回",
+                        onClick = onBack,
+                        style = CouiButtonStyle.Secondary,
+                    )
                 },
                 actions = {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .clickable(role = Role.Button) { refreshTick++ },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            modifier = Modifier.size(22.dp),
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = "刷新",
-                        )
-                    }
+                    Button(
+                        text = "刷新",
+                        onClick = { refreshTick++ },
+                        style = CouiButtonStyle.Secondary,
+                    )
                 },
             )
         },

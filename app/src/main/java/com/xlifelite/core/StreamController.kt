@@ -33,7 +33,11 @@ class StreamController(
 ) {
 
     private val appContext = context.applicationContext
-    private val protocol = BebirdProtocol(host)
+    // 把命令/视频 socket 绑定到 Wi-Fi 网卡，避免手机开着移动数据时回包走错网卡。
+    private val protocol = BebirdProtocol(
+        host,
+        runCatching { Discovery.wifiLink(appContext)?.local }.getOrNull(),
+    )
     private val assembler = MjpegAssembler()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -92,7 +96,7 @@ class StreamController(
     fun start() {
         if (started) return
         started = true
-        status.value = "正在启动视频流…"
+        status.value = "正在连接设备…"
         videoJob = scope.launch { streamLoop() }
         angleJob = scope.launch { angleLoop() }
         batteryJob = scope.launch { batteryLoop() }
@@ -102,7 +106,7 @@ class StreamController(
     private suspend fun streamLoop() {
         protocol.startVideo()
         val buffer = ByteArray(4096)
-        var lastPacketAt = 0L
+        var lastPacketAt = SystemClock.elapsedRealtime()
         var lastRestartAt = SystemClock.elapsedRealtime()
         var frameCount = 0
         var fpsAt = SystemClock.elapsedRealtime()
@@ -136,6 +140,14 @@ class StreamController(
                 if (now - lastPacketAt > 2500L && now - lastRestartAt > 2500L) {
                     protocol.startVideo()
                     lastRestartAt = now
+                    status.value = if (now - lastPacketAt > 8000L) {
+                        "没收到画面，请确认已连接设备 Wi-Fi"
+                    } else {
+                        "正在等待设备画面…"
+                    }
+                }
+                if (now - lastPacketAt > 5000L) {
+                    connected.value = false
                 }
             } catch (_: Exception) {
                 if (scope.isActive) {

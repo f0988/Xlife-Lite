@@ -3,7 +3,9 @@ package com.xlifelite.core
 import java.io.Closeable
 import java.net.DatagramPacket
 import java.net.DatagramSocket
+import java.net.Inet4Address
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -17,7 +19,10 @@ import java.nio.ByteOrder
  *
  * 所有 socket 都先 connect 到设备地址，因此可以直接 receive 自己的回包。
  */
-class BebirdProtocol(host: String) : Closeable {
+class BebirdProtocol(
+    host: String,
+    private val bindAddress: Inet4Address? = null,
+) : Closeable {
 
     companion object {
         const val VIDEO_PORT = 58080
@@ -49,7 +54,17 @@ class BebirdProtocol(host: String) : Closeable {
     private val angleLock = Any()
 
     private fun openSocket(port: Int): DatagramSocket {
-        return DatagramSocket().apply {
+        val socket = if (bindAddress != null) {
+            runCatching {
+                DatagramSocket(null).apply {
+                    reuseAddress = true
+                    bind(InetSocketAddress(bindAddress, 0))
+                }
+            }.getOrElse { DatagramSocket() }
+        } else {
+            DatagramSocket()
+        }
+        return socket.apply {
             soTimeout = SOCKET_TIMEOUT_MS
             // 视频包密集，适当加大接收缓冲，减少解码跟不上时的丢包。
             runCatching { receiveBufferSize = 1 shl 20 }

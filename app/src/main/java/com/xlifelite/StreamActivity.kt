@@ -1,5 +1,6 @@
 package com.xlifelite
 
+import android.graphics.Bitmap
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.WindowManager
@@ -9,12 +10,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,38 +20,24 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.BatteryFull
-import androidx.compose.material.icons.rounded.CameraAlt
-import androidx.compose.material.icons.rounded.Flip
-import androidx.compose.material.icons.rounded.GridOn
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.LockOpen
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.PowerSettingsNew
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.RotateRight
-import androidx.compose.material.icons.rounded.Science
-import androidx.compose.material.icons.rounded.Send
-import androidx.compose.material.icons.rounded.Timer
-import androidx.compose.material.icons.rounded.WifiTethering
-import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -65,7 +48,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -79,10 +61,16 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import com.itos.coui.button.Button
+import com.itos.coui.button.CouiButtonDefaults
 import com.itos.coui.button.CouiButtonStyle
 import com.itos.coui.dialog.CouiDialogAction
 import com.itos.coui.dialog.Dialog
-import com.xlifelite.ui.AppIcon as Icon
+import com.itos.coui.layout.Divider
+import com.itos.coui.layout.Group
+import com.itos.coui.layout.Item
+import com.itos.coui.sheet.BottomSheet
+import com.itos.coui.sheet.CouiSheetButton
 import com.itos.coui.slider.Slider
 import com.itos.coui.switch.Switch
 import com.itos.coui.text.CouiTextKind
@@ -90,7 +78,9 @@ import com.itos.coui.text.Text
 import com.itos.coui.textfield.TextField
 import com.itos.coui.theme.CouiPresets
 import com.itos.coui.theme.CouiTheme
+import com.xlifelite.core.BebirdProtocol
 import com.xlifelite.core.StreamController
+import com.xlifelite.ui.AppIcon
 import com.xlifelite.ui.CameraPreview
 import com.xlifelite.ui.LoadingRing
 import kotlinx.coroutines.delay
@@ -173,7 +163,6 @@ private fun StreamPage(
         onDispose { controller.stop() }
     }
 
-    val bitmap by controller.bitmap
     val battery by controller.battery
     val connected by controller.connected
     val status by controller.status
@@ -184,6 +173,11 @@ private fun StreamPage(
     val displayRotation by controller.displayRotation
     val frozen by controller.previewFrozen
     val deviceBrightness by controller.brightness
+
+    // 只订阅“有没有画面”的布尔结果，避免每帧 Bitmap 都重组整页（尤其是打开面板时）。
+    val hasFrame by remember(controller) {
+        derivedStateOf { controller.bitmap.value != null }
+    }
 
     var mirror by remember { mutableStateOf(false) }
     var brightness by remember { mutableFloatStateOf(70f) }
@@ -199,12 +193,12 @@ private fun StreamPage(
     var lowBatteryWarned by remember { mutableStateOf(false) }
 
     val disinfection by controller.disinfection
-    val motorSpeed by controller.motorSpeed
     val tweezerReply by controller.tweezerReply
     val ebrushReplies by controller.ebrushReplies
     val labBusy by controller.labBusy
 
-    var showLab by remember { mutableStateOf(false) }
+    val sheetVisible = remember { mutableStateOf(false) }
+    val labVisible = remember { mutableStateOf(false) }
     var motorValue by remember { mutableFloatStateOf(controller.motorSpeed.value.toFloat()) }
     var ebrushJson by remember { mutableStateOf("{}") }
     var labDanger by remember { mutableStateOf<LabDanger?>(null) }
@@ -278,8 +272,8 @@ private fun StreamPage(
             .fillMaxSize()
             .background(Color.Black),
     ) {
-        CameraPreview(
-            bitmap = bitmap,
+        PreviewLayer(
+            bitmapState = controller.bitmap,
             rotation = displayRotation,
             mirror = mirror,
             zoom = zoom,
@@ -306,11 +300,13 @@ private fun StreamPage(
                 },
         )
 
-        if (bitmap == null) {
+        if (!hasFrame) {
             Column(
-                modifier = Modifier.align(Alignment.Center),
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(horizontal = 32.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 LoadingRing(
                     color = CouiTheme.colorScheme.accent,
@@ -323,486 +319,124 @@ private fun StreamPage(
                     color = Color.White,
                 )
                 Text(
-                    text = "请确认手机已连接设备发出的 Wi-Fi",
+                    text = "请在系统 Wi-Fi 中连接采耳仪热点，连接后会自动出画面。",
                     kind = CouiTextKind.ItemSummary,
-                    color = Color.White.copy(alpha = 0.55f),
+                    color = Color.White.copy(alpha = 0.62f),
+                )
+                Spacer(Modifier.height(6.dp))
+                Button(
+                    text = "返回",
+                    onClick = onBack,
+                    style = CouiButtonStyle.Secondary,
+                    dark = true,
                 )
             }
         }
 
         if (countdown > 0) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .size(104.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.55f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = "$countdown",
-                    kind = CouiTextKind.HomeTitle,
-                    color = Color.White,
-                )
-            }
-        }
-
-        // 顶部信息层
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color.Black.copy(alpha = 0.74f), Color.Transparent),
-                    ),
-                )
-                .statusBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            CircleIconButton(
-                icon = Icons.Rounded.ArrowBack,
-                description = "返回",
-                onClick = onBack,
-            )
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = host,
-                    kind = CouiTextKind.ItemTitle,
-                    color = Color.White,
-                )
-                Text(
-                    text = when {
-                        frozen -> "画面已冻结 · 角度已锁定"
-                        connected -> "已连接 · ${fps} FPS"
-                        else -> status
-                    },
-                    kind = CouiTextKind.ItemSummary,
-                    color = if (frozen) {
-                        CouiTheme.colorScheme.accent
-                    } else {
-                        Color.White.copy(alpha = 0.6f)
-                    },
-                    maxLines = 1,
-                )
-            }
-            BatteryPill(
-                percent = battery?.percent,
-                charging = battery?.charging == true,
-            )
-            Spacer(Modifier.width(8.dp))
-            CircleIconButton(
-                icon = if (locked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
-                description = if (locked) "解锁" else "锁定屏幕",
-                onClick = {
-                    locked = !locked
-                    if (locked) countdown = 0
-                },
+            Text(
+                modifier = Modifier.align(Alignment.Center),
+                text = "$countdown",
+                kind = CouiTextKind.HomeTitle,
+                color = Color.White,
             )
         }
 
-        // 底部控制层
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp))
-                .background(Color(0xF214171A))
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 16.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = when {
-                            recording -> "录像中 · ${formatDuration(recordingSeconds)}"
-                            frozen -> "画面已冻结"
-                            else -> "实时画面"
-                        },
-                        kind = CouiTextKind.ItemTitle,
-                        color = when {
-                            recording -> Color(0xFFFF6469)
-                            frozen -> CouiTheme.colorScheme.accent
-                            else -> Color.White
-                        },
-                        maxLines = 1,
-                    )
-                    Text(
-                        text = "角度 ${displayRotation}° · ${fps} FPS",
-                        kind = CouiTextKind.ItemSummary,
-                        color = Color.White.copy(alpha = 0.52f),
-                        maxLines = 1,
-                    )
+        TopOverlay(
+            status = status,
+            connected = connected,
+            frozen = frozen,
+            fps = fps,
+            battery = battery,
+            locked = locked,
+            onBack = onBack,
+            onToggleLock = {
+                locked = !locked
+                if (locked) countdown = 0
+            },
+        )
+
+        BottomOverlay(
+            modifier = Modifier.align(Alignment.BottomCenter),
+            recording = recording,
+            recordingSeconds = recordingSeconds,
+            frozen = frozen,
+            fps = fps,
+            rotation = displayRotation,
+            brightness = brightness,
+            hasFrame = hasFrame,
+            onFreeze = { controller.toggleFreeze() },
+            onPhoto = {
+                when {
+                    countdown > 0 -> countdown = 0
+                    timerSeconds > 0 -> countdown = timerSeconds
+                    else -> takePhotoNow()
                 }
-                EffectChips(
-                    selected = effect,
-                    onSelect = {
-                        effect = it
-                        controller.setEffect(it)
-                    },
-                )
-            }
+            },
+            onRecord = { controller.toggleRecording() },
+            onOpenSheet = { sheetVisible.value = true },
+            onBrightnessChange = { brightness = it },
+            onBrightnessCommit = { controller.setBrightness(brightness.roundToInt()) },
+        )
 
-            Spacer(Modifier.height(12.dp))
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                ToolChip(
-                    icon = if (frozen) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-                    label = if (frozen) "解冻" else "冻结",
-                    active = frozen,
-                    enabled = bitmap != null && !recording,
-                    onClick = { controller.toggleFreeze() },
-                )
-                ToolChip(
-                    icon = Icons.Rounded.ZoomIn,
-                    label = zoomLabel(zoom),
-                    active = zoom > 1.05f,
-                    enabled = bitmap != null,
-                    onClick = {
-                        zoom = when {
-                            zoom < 1.5f -> 2f
-                            zoom < 2.5f -> 3f
-                            else -> 1f
-                        }
-                        pan = Offset.Zero
-                    },
-                )
-                ToolChip(
-                    icon = Icons.Rounded.GridOn,
-                    label = "网格",
-                    active = showGrid,
-                    onClick = { showGrid = !showGrid },
-                )
-                ToolChip(
-                    icon = Icons.Rounded.Timer,
-                    label = if (timerSeconds == 0) "定时" else "${timerSeconds}s",
-                    active = timerSeconds > 0,
-                    onClick = {
-                        timerSeconds = when (timerSeconds) {
-                            0 -> 3
-                            3 -> 5
-                            else -> 0
-                        }
-                        countdown = 0
-                    },
-                )
-                ToolChip(
-                    icon = Icons.Rounded.Science,
-                    label = "实验室",
-                    enabled = connected,
-                    onClick = {
-                        motorValue = controller.motorSpeed.value.toFloat()
-                        showLab = true
-                    },
-                )
-            }
-
-            Spacer(Modifier.height(16.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                RecordButton(
-                    recording = recording,
-                    enabled = bitmap != null && !frozen,
-                    onClick = { controller.toggleRecording() },
-                )
-
-                RoundAction(
-                    icon = Icons.Rounded.CameraAlt,
-                    label = "拍照",
-                    enabled = bitmap != null,
-                    onClick = {
-                        when {
-                            countdown > 0 -> countdown = 0
-                            timerSeconds > 0 -> countdown = timerSeconds
-                            else -> takePhotoNow()
-                        }
-                    },
-                )
-
-                Spacer(Modifier.weight(1f))
-
-                RoundAction(
-                    icon = Icons.Rounded.RotateRight,
-                    label = "旋转",
-                    enabled = !frozen,
-                    onClick = { controller.rotateManual() },
-                )
-                RoundAction(
-                    icon = Icons.Rounded.Flip,
-                    label = "镜像",
-                    active = mirror,
-                    onClick = { mirror = !mirror },
-                )
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Switch(
-                        checked = autoRotate,
-                        onCheckedChange = { controller.toggleAutoRotate() },
-                        dark = true,
-                        enabled = !frozen,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "自动",
-                        kind = CouiTextKind.ItemSummary,
-                        color = Color.White.copy(alpha = 0.55f),
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(14.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    modifier = Modifier.size(20.dp),
-                    imageVector = Icons.Rounded.LightMode,
-                    contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.7f),
-                )
-                Spacer(Modifier.width(10.dp))
-                Slider(
-                    modifier = Modifier.weight(1f),
-                    value = (brightness / 100f).coerceIn(0f, 1f),
-                    onValueChange = { brightness = (it * 100f).coerceIn(0f, 100f) },
-                    onValueChangeFinished = {
-                        controller.setBrightness(brightness.roundToInt())
-                    },
-                    dark = true,
-                )
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    text = "${brightness.roundToInt()}%",
-                    kind = CouiTextKind.ItemSummary,
-                    color = Color.White.copy(alpha = 0.72f),
-                )
-            }
-        }
-
-        // 全屏防误触遮罩：采耳时手掌容易碰到屏幕。
         if (locked) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.32f))
-                    .clickable(role = Role.Button) { locked = false },
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(Color.Black.copy(alpha = 0.7f))
-                        .padding(horizontal = 24.dp, vertical = 20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Icon(
-                        modifier = Modifier.size(28.dp),
-                        imageVector = Icons.Rounded.Lock,
-                        contentDescription = null,
-                        tint = Color.White,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = "已锁定",
-                        kind = CouiTextKind.ItemTitle,
-                        color = Color.White,
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = "点击任意位置解锁",
-                        kind = CouiTextKind.ItemSummary,
-                        color = Color.White.copy(alpha = 0.68f),
-                    )
-                }
-            }
+            LockOverlay(onUnlock = { locked = false })
         }
     }
 
-    if (showLab) {
-        Dialog(
-            onDismissRequest = { showLab = false },
-            title = "实验室",
-            message = "原 App 未公开的设备维护命令，仅部分型号支持。操作会直接发送到设备，请确认型号后再使用。",
-            confirmAction = CouiDialogAction(
-                text = "关闭",
-                style = CouiButtonStyle.Primary,
-                onClick = { showLab = false },
-            ),
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 460.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
-            ) {
-                LabRow("消毒", "66 55 · 部分型号支持") {
-                    Switch(
-                        checked = disinfection,
-                        onCheckedChange = { controller.setDisinfection(it) },
-                        enabled = !labBusy,
-                    )
-                }
+    ControlSheet(
+        visible = sheetVisible,
+        controller = controller,
+        frozen = frozen,
+        recording = recording,
+        hasFrame = hasFrame,
+        showGrid = showGrid,
+        onShowGridChange = { showGrid = it },
+        mirror = mirror,
+        onMirrorChange = { mirror = it },
+        zoom = zoom,
+        onZoomChange = {
+            zoom = it
+            pan = Offset.Zero
+        },
+        effect = effect,
+        onEffectChange = {
+            effect = it
+            controller.setEffect(it)
+        },
+        timerSeconds = timerSeconds,
+        onTimerChange = {
+            timerSeconds = it
+            countdown = 0
+        },
+        autoRotate = autoRotate,
+        onToggleAutoRotate = { controller.toggleAutoRotate() },
+        host = host,
+        battery = battery,
+        rotation = displayRotation,
+        onOpenLab = {
+            sheetVisible.value = false
+            motorValue = controller.motorSpeed.value.toFloat()
+            labVisible.value = true
+        },
+    )
 
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    LabRow("马达速度", "66 45 · 当前 ${motorValue.roundToInt()}%") {
-                        ToolChip(
-                            icon = Icons.Rounded.Send,
-                            label = "应用",
-                            enabled = !labBusy,
-                            onClick = { controller.setMotorSpeed(motorValue.roundToInt()) },
-                        )
-                    }
-                    Slider(
-                        value = (motorValue / 100f).coerceIn(0f, 1f),
-                        onValueChange = { motorValue = (it * 100f).coerceIn(0f, 100f) },
-                        dark = true,
-                    )
-                }
-
-                LabRow(
-                    "镊子",
-                    tweezerReply?.let { "回包 $it" } ?: "66 40 · 触发或查询状态",
-                ) {
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        listOf("0", "1", "2").forEach { value ->
-                            ToolChip(
-                                icon = Icons.Rounded.Send,
-                                label = value,
-                                enabled = !labBusy,
-                                onClick = { controller.triggerTweezers(value.toInt()) },
-                            )
-                        }
-                        ToolChip(
-                            icon = Icons.Rounded.Science,
-                            label = "查询",
-                            enabled = !labBusy,
-                            onClick = { controller.queryTweezers() },
-                        )
-                    }
-                }
-
-                LabRow("LED 测试", "66 3F · 语义未公开，逐项尝试") {
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        listOf(
-                            "关" to (0 to 0),
-                            "A" to (1 to 0),
-                            "B" to (0 to 1),
-                            "全开" to (1 to 1),
-                        ).forEach { (label, pair) ->
-                            ToolChip(
-                                icon = Icons.Rounded.LightMode,
-                                label = label,
-                                enabled = !labBusy,
-                                onClick = { controller.triggerLed(pair.first, pair.second) },
-                            )
-                        }
-                    }
-                }
-
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    LabRow("EBrush 数据", "66 46 · 发送 JSON 并收集回包") {
-                        ToolChip(
-                            icon = Icons.Rounded.Send,
-                            label = "发送",
-                            enabled = !labBusy && ebrushJson.isNotBlank(),
-                            onClick = { controller.sendEBrush(ebrushJson) },
-                        )
-                    }
-                    TextField(
-                        value = ebrushJson,
-                        onValueChange = { ebrushJson = it },
-                        placeholder = "{\"cmd\":\"...\"}",
-                        minLines = 2,
-                        maxLines = 4,
-                    )
-                    if (ebrushReplies.isNotEmpty()) {
-                        Text(
-                            text = ebrushReplies.joinToString("\n").take(800),
-                            kind = CouiTextKind.ItemSummary,
-                            maxLines = 8,
-                        )
-                    }
-                }
-
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(text = "危险操作", kind = CouiTextKind.GroupTitle)
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        ToolChip(
-                            icon = Icons.Rounded.RotateRight,
-                            label = "重启",
-                            onClick = {
-                                showLab = false
-                                labDanger = LabDanger(
-                                    title = "重启设备？",
-                                    message = "设备会立即断开，需要重新连接 Wi-Fi 并重新进入预览。",
-                                    confirmText = "重启",
-                                    action = { controller.rebootDevice() },
-                                )
-                            },
-                        )
-                        ToolChip(
-                            icon = Icons.Rounded.Refresh,
-                            label = "恢复默认",
-                            onClick = {
-                                showLab = false
-                                labDanger = LabDanger(
-                                    title = "恢复出厂设置？",
-                                    message = "可能清除设备端配置。除非确认设备异常，否则不要执行。",
-                                    confirmText = "恢复",
-                                    action = { controller.resetDevice() },
-                                )
-                            },
-                        )
-                        ToolChip(
-                            icon = Icons.Rounded.WifiTethering,
-                            label = "启动 AP",
-                            onClick = {
-                                showLab = false
-                                labDanger = LabDanger(
-                                    title = "启动设备 AP？",
-                                    message = "设备会尝试开启自己的 Wi-Fi 热点，当前连接可能中断。",
-                                    confirmText = "启动",
-                                    action = { controller.startDeviceAp() },
-                                )
-                            },
-                        )
-                        ToolChip(
-                            icon = Icons.Rounded.PowerSettingsNew,
-                            label = "可靠性",
-                            enabled = !labBusy,
-                            onClick = { controller.triggerReliability(1) },
-                        )
-                    }
-                }
-            }
-        }
-    }
+    LabSheet(
+        visible = labVisible,
+        controller = controller,
+        disinfection = disinfection,
+        labBusy = labBusy,
+        motorValue = motorValue,
+        onMotorValueChange = { motorValue = it },
+        tweezerReply = tweezerReply,
+        ebrushJson = ebrushJson,
+        onEBrushJsonChange = { ebrushJson = it },
+        ebrushReplies = ebrushReplies,
+        onDanger = {
+            labVisible.value = false
+            labDanger = it
+        },
+    )
 
     labDanger?.let { danger ->
         Dialog(
@@ -827,29 +461,704 @@ private fun StreamPage(
 }
 
 @Composable
-private fun LabRow(
-    title: String,
-    subtitle: String? = null,
-    trailing: @Composable () -> Unit,
+private fun PreviewLayer(
+    bitmapState: State<Bitmap?>,
+    rotation: Int,
+    mirror: Boolean,
+    zoom: Float,
+    pan: Offset,
+    showGrid: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val bitmap by bitmapState
+    CameraPreview(
+        bitmap = bitmap,
+        rotation = rotation,
+        mirror = mirror,
+        zoom = zoom,
+        pan = pan,
+        showGrid = showGrid,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun TopOverlay(
+    status: String,
+    connected: Boolean,
+    frozen: Boolean,
+    fps: Int,
+    battery: BebirdProtocol.BatteryInfo?,
+    locked: Boolean,
+    onBack: () -> Unit,
+    onToggleLock: () -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color.Black.copy(alpha = 0.72f), Color.Transparent),
+                ),
+            )
+            .statusBarsPadding()
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Button(
+            text = "返回",
+            onClick = onBack,
+            style = CouiButtonStyle.Secondary,
+            dark = true,
+        )
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(text = title, kind = CouiTextKind.ItemTitle)
-            if (subtitle != null) {
+            Text(
+                text = "Xlife 采耳仪",
+                kind = CouiTextKind.ItemTitle,
+                color = Color.White,
+                maxLines = 1,
+            )
+            Text(
+                text = when {
+                    frozen -> "画面已冻结 · 角度已锁定"
+                    connected -> "已连接 · $fps FPS"
+                    else -> status
+                },
+                kind = CouiTextKind.ItemSummary,
+                color = if (frozen) {
+                    CouiTheme.colorScheme.accent
+                } else {
+                    Color.White.copy(alpha = 0.62f)
+                },
+                maxLines = 1,
+            )
+        }
+        AppIcon(
+            imageVector = if (battery?.charging == true) {
+                Icons.Rounded.BatteryChargingFull
+            } else {
+                Icons.Rounded.BatteryFull
+            },
+            contentDescription = null,
+            modifier = Modifier.size(16.dp),
+            tint = Color.White.copy(alpha = 0.82f),
+        )
+        Spacer(Modifier.width(4.dp))
+        Text(
+            text = battery?.percent?.let { "$it%" } ?: "--",
+            kind = CouiTextKind.ItemSummary,
+            color = Color.White.copy(alpha = 0.82f),
+        )
+        Spacer(Modifier.width(8.dp))
+        Button(
+            text = if (locked) "解锁" else "锁定",
+            onClick = onToggleLock,
+            style = CouiButtonStyle.Secondary,
+            dark = true,
+        )
+    }
+}
+
+@Composable
+private fun BottomOverlay(
+    modifier: Modifier = Modifier,
+    recording: Boolean,
+    recordingSeconds: Int,
+    frozen: Boolean,
+    fps: Int,
+    rotation: Int,
+    brightness: Float,
+    hasFrame: Boolean,
+    onFreeze: () -> Unit,
+    onPhoto: () -> Unit,
+    onRecord: () -> Unit,
+    onOpenSheet: () -> Unit,
+    onBrightnessChange: (Float) -> Unit,
+    onBrightnessCommit: () -> Unit,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.86f)),
+                ),
+            )
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
                 Text(
-                    text = subtitle,
+                    text = when {
+                        recording -> "录像中 · ${formatDuration(recordingSeconds)}"
+                        frozen -> "画面已冻结"
+                        else -> "实时画面"
+                    },
+                    kind = CouiTextKind.ItemTitle,
+                    color = when {
+                        recording -> Color(0xFFFF6469)
+                        frozen -> CouiTheme.colorScheme.accent
+                        else -> Color.White
+                    },
+                    maxLines = 1,
+                )
+                Text(
+                    text = "角度 $rotation° · $fps FPS",
                     kind = CouiTextKind.ItemSummary,
-                    color = CouiTheme.colorScheme.onSurfaceVariant,
+                    color = Color.White.copy(alpha = 0.52f),
+                    maxLines = 1,
                 )
             }
         }
-        Spacer(Modifier.width(12.dp))
-        trailing()
+
+        Spacer(Modifier.height(10.dp))
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                modifier = Modifier.weight(1f),
+                text = if (frozen) "解冻" else "冻结",
+                onClick = onFreeze,
+                enabled = hasFrame && !recording,
+                style = if (frozen) CouiButtonStyle.Primary else CouiButtonStyle.Secondary,
+                dark = true,
+            )
+            Button(
+                modifier = Modifier.weight(1f),
+                text = "拍照",
+                onClick = onPhoto,
+                enabled = hasFrame,
+                style = CouiButtonStyle.Primary,
+                dark = true,
+            )
+            Button(
+                modifier = Modifier.weight(1f),
+                text = if (recording) "停止" else "录像",
+                onClick = onRecord,
+                enabled = hasFrame && !frozen,
+                style = if (recording) CouiButtonStyle.Primary else CouiButtonStyle.Secondary,
+                dark = true,
+                colors = if (recording) {
+                    CouiButtonDefaults.primaryColors(Color(0xFFFF4D4F))
+                } else {
+                    CouiButtonDefaults.secondaryColors(true)
+                },
+            )
+            Button(
+                modifier = Modifier.weight(1f),
+                text = "控制",
+                onClick = onOpenSheet,
+                style = CouiButtonStyle.Secondary,
+                dark = true,
+            )
+        }
+
+        Spacer(Modifier.height(8.dp))
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            AppIcon(
+                imageVector = Icons.Rounded.LightMode,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = Color.White.copy(alpha = 0.7f),
+            )
+            Spacer(Modifier.width(8.dp))
+            Slider(
+                modifier = Modifier.weight(1f),
+                value = (brightness / 100f).coerceIn(0f, 1f),
+                onValueChange = { onBrightnessChange((it * 100f).coerceIn(0f, 100f)) },
+                onValueChangeFinished = onBrightnessCommit,
+                dark = true,
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = "${brightness.roundToInt()}%",
+                kind = CouiTextKind.ItemSummary,
+                color = Color.White.copy(alpha = 0.72f),
+            )
+        }
     }
 }
+
+@Composable
+private fun LockOverlay(onUnlock: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.32f))
+            .clickable(role = Role.Button, onClick = onUnlock),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            modifier = Modifier
+                .clip(RoundedCornerShape(24.dp))
+                .background(Color.Black.copy(alpha = 0.72f))
+                .padding(horizontal = 24.dp, vertical = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            AppIcon(
+                imageVector = Icons.Rounded.Lock,
+                contentDescription = null,
+                modifier = Modifier.size(28.dp),
+                tint = Color.White,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "已锁定",
+                kind = CouiTextKind.ItemTitle,
+                color = Color.White,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = "点击任意位置解锁",
+                kind = CouiTextKind.ItemSummary,
+                color = Color.White.copy(alpha = 0.68f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ControlSheet(
+    visible: MutableState<Boolean>,
+    controller: StreamController,
+    frozen: Boolean,
+    recording: Boolean,
+    hasFrame: Boolean,
+    showGrid: Boolean,
+    onShowGridChange: (Boolean) -> Unit,
+    mirror: Boolean,
+    onMirrorChange: (Boolean) -> Unit,
+    zoom: Float,
+    onZoomChange: (Float) -> Unit,
+    effect: Int,
+    onEffectChange: (Int) -> Unit,
+    timerSeconds: Int,
+    onTimerChange: (Int) -> Unit,
+    autoRotate: Boolean,
+    onToggleAutoRotate: () -> Unit,
+    host: String,
+    battery: BebirdProtocol.BatteryInfo?,
+    rotation: Int,
+    onOpenLab: () -> Unit,
+) {
+    BottomSheet(
+        visible = visible,
+        titleContent = { Text(text = "控制", kind = CouiTextKind.SheetTitle) },
+        leadingButton = CouiSheetButton(onClick = { visible.value = false }, label = "关闭"),
+        trailingButton = CouiSheetButton(onClick = { visible.value = false }, label = "完成"),
+    ) {
+        Group(title = "画面") {
+            Item(
+                title = { Text(text = "冻结画面", kind = CouiTextKind.ItemTitle) },
+                summary = {
+                    Text(
+                        text = if (frozen) "已冻结，角度一起锁定" else "定格当前帧，方便细看",
+                        kind = CouiTextKind.ItemSummary,
+                    )
+                },
+                trailing = {
+                    Switch(
+                        checked = frozen,
+                        onCheckedChange = { controller.toggleFreeze() },
+                        enabled = hasFrame && !recording,
+                    )
+                },
+            )
+            Divider()
+            Item(
+                title = { Text(text = "九宫格", kind = CouiTextKind.ItemTitle) },
+                summary = { Text(text = "辅助构图与居中", kind = CouiTextKind.ItemSummary) },
+                trailing = {
+                    Switch(
+                        checked = showGrid,
+                        onCheckedChange = onShowGridChange,
+                    )
+                },
+            )
+            Divider()
+            Item(
+                title = { Text(text = "水平镜像", kind = CouiTextKind.ItemTitle) },
+                summary = { Text(text = "左右翻转画面", kind = CouiTextKind.ItemSummary) },
+                trailing = {
+                    Switch(
+                        checked = mirror,
+                        onCheckedChange = onMirrorChange,
+                    )
+                },
+            )
+            Divider()
+            Item(
+                title = { Text(text = "自动旋转", kind = CouiTextKind.ItemTitle) },
+                summary = { Text(text = "按探头角度自动转正", kind = CouiTextKind.ItemSummary) },
+                trailing = {
+                    Switch(
+                        checked = autoRotate,
+                        onCheckedChange = { onToggleAutoRotate() },
+                        enabled = !frozen,
+                    )
+                },
+            )
+            Divider()
+            Item(
+                title = { Text(text = "旋转 90°", kind = CouiTextKind.ItemTitle) },
+                summary = { Text(text = "手动旋转，会关闭自动旋转", kind = CouiTextKind.ItemSummary) },
+                trailing = {
+                    Button(
+                        text = "旋转",
+                        onClick = { controller.rotateManual() },
+                        enabled = !frozen,
+                    )
+                },
+            )
+        }
+
+        Group(title = "变焦") {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        modifier = Modifier.weight(1f),
+                        text = "缩放 ${zoomLabel(zoom)}",
+                        kind = CouiTextKind.ItemTitle,
+                    )
+                    Button(
+                        text = "复位",
+                        onClick = { onZoomChange(1f) },
+                        enabled = zoom > 1.01f,
+                    )
+                }
+                Slider(
+                    modifier = Modifier.fillMaxWidth(),
+                    value = ((zoom - 1f) / 3f).coerceIn(0f, 1f),
+                    onValueChange = { onZoomChange(1f + it * 3f) },
+                    dark = true,
+                )
+                Text(
+                    text = "预览上也可以双指缩放和拖动",
+                    kind = CouiTextKind.ItemSummary,
+                )
+            }
+            Divider()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf(1f, 2f, 3f).forEach { level ->
+                    Button(
+                        modifier = Modifier.weight(1f),
+                        text = "${level.roundToInt()}x",
+                        onClick = { onZoomChange(level) },
+                        style = if (abs(zoom - level) < 0.05f) {
+                            CouiButtonStyle.Primary
+                        } else {
+                            CouiButtonStyle.Secondary
+                        },
+                    )
+                }
+            }
+        }
+
+        Group(title = "图像效果") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                EFFECT_LABELS.forEachIndexed { index, label ->
+                    Button(
+                        modifier = Modifier.weight(1f),
+                        text = label,
+                        onClick = { onEffectChange(index) },
+                        style = if (effect == index) {
+                            CouiButtonStyle.Primary
+                        } else {
+                            CouiButtonStyle.Secondary
+                        },
+                    )
+                }
+            }
+        }
+
+        Group(title = "定时拍照") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf(0 to "关闭", 3 to "3 秒", 5 to "5 秒").forEach { (seconds, label) ->
+                    Button(
+                        modifier = Modifier.weight(1f),
+                        text = label,
+                        onClick = { onTimerChange(seconds) },
+                        style = if (timerSeconds == seconds) {
+                            CouiButtonStyle.Primary
+                        } else {
+                            CouiButtonStyle.Secondary
+                        },
+                    )
+                }
+            }
+        }
+
+        Group(
+            title = "实验室",
+            footer = "原 App 未公开的设备维护命令，仅部分型号支持。",
+        ) {
+            Item(
+                title = { Text(text = "设备维护与测试", kind = CouiTextKind.ItemTitle) },
+                summary = { Text(text = "消毒、马达、镊子、LED、EBrush、重启", kind = CouiTextKind.ItemSummary) },
+                trailing = {
+                    Button(
+                        text = "打开",
+                        onClick = onOpenLab,
+                        enabled = controller.connected.value,
+                    )
+                },
+            )
+        }
+
+        Group(title = "设备") {
+            Item(
+                title = { Text(text = "设备地址", kind = CouiTextKind.ItemTitle) },
+                trailing = { Text(text = host, kind = CouiTextKind.ItemValue) },
+            )
+            Divider()
+            Item(
+                title = { Text(text = "电量", kind = CouiTextKind.ItemTitle) },
+                trailing = {
+                    Text(
+                        text = battery?.let {
+                            "${it.percent}%${if (it.charging) " · 充电" else ""}"
+                        } ?: "--",
+                        kind = CouiTextKind.ItemValue,
+                    )
+                },
+            )
+            Divider()
+            Item(
+                title = { Text(text = "画面角度", kind = CouiTextKind.ItemTitle) },
+                trailing = { Text(text = "$rotation°", kind = CouiTextKind.ItemValue) },
+            )
+        }
+
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun LabSheet(
+    visible: MutableState<Boolean>,
+    controller: StreamController,
+    disinfection: Boolean,
+    labBusy: Boolean,
+    motorValue: Float,
+    onMotorValueChange: (Float) -> Unit,
+    tweezerReply: Int?,
+    ebrushJson: String,
+    onEBrushJsonChange: (String) -> Unit,
+    ebrushReplies: List<String>,
+    onDanger: (LabDanger) -> Unit,
+) {
+    BottomSheet(
+        visible = visible,
+        titleContent = { Text(text = "实验室", kind = CouiTextKind.SheetTitle) },
+        leadingButton = CouiSheetButton(onClick = { visible.value = false }, label = "关闭"),
+        trailingButton = CouiSheetButton(onClick = { visible.value = false }, label = "完成"),
+    ) {
+        Group(title = "设备功能", footer = "命令直接发往设备，参数语义以固件为准。") {
+            Item(
+                title = { Text(text = "消毒", kind = CouiTextKind.ItemTitle) },
+                summary = { Text(text = "66 55 · 带消毒模块的型号", kind = CouiTextKind.ItemSummary) },
+                trailing = {
+                    Switch(
+                        checked = disinfection,
+                        onCheckedChange = { controller.setDisinfection(it) },
+                        enabled = !labBusy,
+                    )
+                },
+            )
+            Divider()
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        modifier = Modifier.weight(1f),
+                        text = "马达速度",
+                        kind = CouiTextKind.ItemTitle,
+                    )
+                    Button(
+                        text = "应用",
+                        onClick = { controller.setMotorSpeed(motorValue.roundToInt()) },
+                        enabled = !labBusy,
+                    )
+                }
+                Slider(
+                    modifier = Modifier.fillMaxWidth(),
+                    value = (motorValue / 100f).coerceIn(0f, 1f),
+                    onValueChange = { onMotorValueChange((it * 100f).coerceIn(0f, 100f)) },
+                    dark = true,
+                )
+                Text(
+                    text = "66 45 · 当前 ${motorValue.roundToInt()}%",
+                    kind = CouiTextKind.ItemSummary,
+                )
+            }
+        }
+
+        Group(title = "镊子") {
+            Column(Modifier.padding(16.dp)) {
+                Text(text = "触发或查询状态", kind = CouiTextKind.ItemTitle)
+                Text(
+                    text = tweezerReply?.let { "回包 $it" } ?: "66 40 · 部分型号支持",
+                    kind = CouiTextKind.ItemSummary,
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(0, 1, 2).forEach { value ->
+                        Button(
+                            modifier = Modifier.weight(1f),
+                            text = "$value",
+                            onClick = { controller.triggerTweezers(value) },
+                            enabled = !labBusy,
+                        )
+                    }
+                    Button(
+                        modifier = Modifier.weight(1f),
+                        text = "查询",
+                        onClick = { controller.queryTweezers() },
+                        enabled = !labBusy,
+                        style = CouiButtonStyle.Primary,
+                    )
+                }
+            }
+        }
+
+        Group(title = "LED 测试") {
+            Column(Modifier.padding(16.dp)) {
+                Text(text = "66 3F · 语义未公开，逐项尝试", kind = CouiTextKind.ItemSummary)
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LED_PRESETS.forEach { preset ->
+                        Button(
+                            modifier = Modifier.weight(1f),
+                            text = preset.label,
+                            onClick = { controller.triggerLed(preset.first, preset.second) },
+                            enabled = !labBusy,
+                        )
+                    }
+                }
+            }
+        }
+
+        Group(title = "EBrush 数据") {
+            Column(Modifier.padding(16.dp)) {
+                Text(text = "66 46 · 发送 JSON 并收集回包", kind = CouiTextKind.ItemSummary)
+                Spacer(Modifier.height(8.dp))
+                TextField(
+                    modifier = Modifier.fillMaxWidth(),
+                    value = ebrushJson,
+                    onValueChange = onEBrushJsonChange,
+                    placeholder = "{\"cmd\":\"...\"}",
+                    minLines = 2,
+                    maxLines = 4,
+                )
+                Spacer(Modifier.height(10.dp))
+                Button(
+                    modifier = Modifier.fillMaxWidth(),
+                    text = "发送",
+                    onClick = { controller.sendEBrush(ebrushJson) },
+                    enabled = !labBusy && ebrushJson.isNotBlank(),
+                    style = CouiButtonStyle.Primary,
+                )
+                if (ebrushReplies.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = ebrushReplies.joinToString("\n").take(800),
+                        kind = CouiTextKind.ItemSummary,
+                        maxLines = 8,
+                    )
+                }
+            }
+        }
+
+        Group(
+            title = "危险操作",
+            footer = "重启、恢复默认、启动 AP 都会中断当前连接，请确认型号后再使用。",
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        modifier = Modifier.weight(1f),
+                        text = "重启",
+                        onClick = {
+                            onDanger(
+                                LabDanger(
+                                    title = "重启设备？",
+                                    message = "设备会立即断开，需要重新连接 Wi-Fi 并重新进入预览。",
+                                    confirmText = "重启",
+                                    action = { controller.rebootDevice() },
+                                ),
+                            )
+                        },
+                    )
+                    Button(
+                        modifier = Modifier.weight(1f),
+                        text = "恢复默认",
+                        onClick = {
+                            onDanger(
+                                LabDanger(
+                                    title = "恢复出厂设置？",
+                                    message = "可能清除设备端配置。除非确认设备异常，否则不要执行。",
+                                    confirmText = "恢复",
+                                    action = { controller.resetDevice() },
+                                ),
+                            )
+                        },
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        modifier = Modifier.weight(1f),
+                        text = "启动 AP",
+                        onClick = {
+                            onDanger(
+                                LabDanger(
+                                    title = "启动设备 AP？",
+                                    message = "设备会尝试开启自己的 Wi-Fi 热点，当前连接可能中断。",
+                                    confirmText = "启动",
+                                    action = { controller.startDeviceAp() },
+                                ),
+                            )
+                        },
+                    )
+                    Button(
+                        modifier = Modifier.weight(1f),
+                        text = "可靠性",
+                        onClick = { controller.triggerReliability(1) },
+                        enabled = !labBusy,
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+private data class LedPreset(val label: String, val first: Int, val second: Int)
+
+private val LED_PRESETS = listOf(
+    LedPreset("关", 0, 0),
+    LedPreset("A", 1, 0),
+    LedPreset("B", 0, 1),
+    LedPreset("全开", 1, 1),
+)
+
+private val EFFECT_LABELS = listOf("原图", "暖色", "冷色", "黑白")
 
 private data class LabDanger(
     val title: String,
@@ -857,195 +1166,6 @@ private data class LabDanger(
     val confirmText: String,
     val action: () -> Unit,
 )
-
-@Composable
-private fun BatteryPill(percent: Int?, charging: Boolean) {
-    Row(
-        modifier = Modifier
-            .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.12f))
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            modifier = Modifier.size(16.dp),
-            imageVector = if (charging) {
-                Icons.Rounded.BatteryChargingFull
-            } else {
-                Icons.Rounded.BatteryFull
-            },
-            contentDescription = null,
-            tint = Color.White.copy(alpha = 0.86f),
-        )
-        Spacer(Modifier.width(4.dp))
-        Text(
-            text = percent?.let { "$it%" } ?: "--",
-            kind = CouiTextKind.ItemSummary,
-            color = Color.White.copy(alpha = 0.86f),
-        )
-    }
-}
-
-@Composable
-private fun CircleIconButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    description: String,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .size(42.dp)
-            .clip(CircleShape)
-            .background(Color.Black.copy(alpha = 0.35f))
-            .clickable(role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            modifier = Modifier.size(22.dp),
-            imageVector = icon,
-            contentDescription = description,
-            tint = Color.White,
-        )
-    }
-}
-
-@Composable
-private fun RoundAction(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    enabled: Boolean = true,
-    active: Boolean = false,
-    onClick: () -> Unit,
-) {
-    val accent = CouiTheme.colorScheme.accent
-    Column(
-        modifier = Modifier.alpha(if (enabled) 1f else 0.35f),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .clip(CircleShape)
-                .background(if (active) accent else Color.White.copy(alpha = 0.09f))
-                .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                modifier = Modifier.size(23.dp),
-                imageVector = icon,
-                contentDescription = label,
-                tint = Color.White,
-            )
-        }
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = label,
-            kind = CouiTextKind.ItemSummary,
-            color = Color.White.copy(alpha = 0.55f),
-        )
-    }
-}
-
-@Composable
-private fun RecordButton(
-    recording: Boolean,
-    enabled: Boolean,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .size(68.dp)
-            .alpha(if (enabled) 1f else 0.35f)
-            .clip(CircleShape)
-            .border(2.dp, Color.White.copy(alpha = 0.8f), CircleShape)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            modifier = Modifier
-                .then(
-                    if (recording) {
-                        Modifier
-                            .size(26.dp)
-                            .clip(RoundedCornerShape(7.dp))
-                    } else {
-                        Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                    },
-                )
-                .background(Color(0xFFFF4D4F)),
-        )
-    }
-}
-
-@Composable
-private fun EffectChips(
-    selected: Int,
-    onSelect: (Int) -> Unit,
-) {
-    val accent = CouiTheme.colorScheme.accent
-    val options = listOf("原图" to 0, "暖色" to 1, "冷色" to 2, "黑白" to 3)
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        options.forEach { (label, value) ->
-            val isSelected = selected == value
-            Box(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(if (isSelected) accent else Color.White.copy(alpha = 0.08f))
-                    .clickable(role = Role.Button) { onSelect(value) }
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-            ) {
-                Text(
-                    text = label,
-                    kind = CouiTextKind.ItemSummary,
-                    color = Color.White,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ToolChip(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    active: Boolean = false,
-    enabled: Boolean = true,
-    onClick: () -> Unit,
-) {
-    val accent = CouiTheme.colorScheme.accent
-    Row(
-        modifier = Modifier
-            .alpha(if (enabled) 1f else 0.36f)
-            .clip(CircleShape)
-            .background(
-                if (active) accent.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.07f),
-            )
-            .border(
-                width = 1.dp,
-                color = if (active) accent.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.08f),
-                shape = CircleShape,
-            )
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            modifier = Modifier.size(16.dp),
-            imageVector = icon,
-            contentDescription = null,
-            tint = if (active) accent else Color.White.copy(alpha = 0.72f),
-        )
-        Spacer(Modifier.width(6.dp))
-        Text(
-            text = label,
-            kind = CouiTextKind.ItemSummary,
-            color = if (active) accent else Color.White.copy(alpha = 0.86f),
-            maxLines = 1,
-        )
-    }
-}
 
 private fun zoomLabel(zoom: Float): String {
     val value = zoom.coerceIn(1f, 9f)
